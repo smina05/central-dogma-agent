@@ -30,12 +30,15 @@ function getBrowserId() {
   return fresh;
 }
 
-const sessionId = getBrowserId();
-const transcriptKey = 'central-dogma:transcript:v1:' + sessionId;
+let sessionId = getBrowserId();
+
+function transcriptKey() {
+  return 'central-dogma:transcript:v1:' + sessionId;
+}
 
 function storedTranscript() {
   try {
-    const stored = JSON.parse(localStorage.getItem(transcriptKey) ?? '[]');
+    const stored = JSON.parse(localStorage.getItem(transcriptKey()) ?? '[]');
     if (Array.isArray(stored) && stored.every(item =>
       ['assistant', 'student'].includes(item?.role) && typeof item.text === 'string' &&
       (item.attachments === undefined || Array.isArray(item.attachments) && item.attachments.every(name => typeof name === 'string')))) return stored;
@@ -161,6 +164,29 @@ function setFeedback(message = '') {
   feedback.hidden = !message;
 }
 
+function clearQueuedFiles() {
+  for (const entry of queued) if (entry.preview) URL.revokeObjectURL(entry.preview);
+  queued = [];
+}
+
+function switchSession(nextId) {
+  try { localStorage.removeItem(transcriptKey()); }
+  catch { /* The on-screen session can still be reset. */ }
+  sessionId = nextId;
+  messages = storedTranscript();
+  busy = false;
+  exporting = false;
+  attemptedJoin = false;
+  pendingMessage = null;
+  input.value = '';
+  byId('files').value = '';
+  clearQueuedFiles();
+  setFeedback();
+  renderAttachments();
+  updateConversation({ changed: true });
+  scrollArea.scrollTop = 0;
+}
+
 function updateConversation({ changed = false, scroll = false } = {}) {
   if (changed) {
     transcript.replaceChildren(renderMessage(welcome), ...messages.map(renderMessage));
@@ -221,6 +247,7 @@ async function ask(kind) {
   if (kind === 'concept' && !message.startsWith(conceptPrefix)) message = conceptPrefix + ' ' + message;
   const files = isJoin ? [] : queued.map(entry => entry.file);
   const student = { role: 'student', text: message, attachments: files.map(file => file.name) };
+  const requestSessionId = sessionId;
   attemptedJoin ||= isJoin;
   busy = true;
   pendingMessage = student;
@@ -228,32 +255,46 @@ async function ask(kind) {
   renderAttachments();
   updateConversation({ scroll: true });
   try {
+    const encodedFiles = await Promise.all(files.map(encodeFile));
+    if (requestSessionId !== sessionId) return;
     const response = await fetch('/api/chat', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ message, sessionId, attachments: await Promise.all(files.map(encodeFile)) }),
+      body: JSON.stringify({ message, sessionId: requestSessionId, attachments: encodedFiles }),
     });
     const result = await response.json();
+    if (requestSessionId !== sessionId) return;
     if (!response.ok || typeof result.reply !== 'string') throw Error(result.error || '공장장 AI의 응답을 받지 못했습니다.');
     messages.push(student, { role: 'assistant', text: result.reply });
-    try { localStorage.setItem(transcriptKey, JSON.stringify(messages)); }
+    try { localStorage.setItem(transcriptKey(), JSON.stringify(messages)); }
     catch { setFeedback('이 브라우저에 대화를 저장하지 못했습니다. 페이지를 닫기 전에 DOCX로 내려받을 수 있습니다.'); }
     input.value = '';
-    for (const entry of queued) if (entry.preview) URL.revokeObjectURL(entry.preview);
-    queued = [];
+    clearQueuedFiles();
   } catch (error) {
+    if (requestSessionId !== sessionId) return;
     setFeedback(error instanceof TypeError || error instanceof SyntaxError
       ? '연결이 끊겼습니다. 잠시 후 다시 시도해 주세요.'
       : error.message || '메시지를 보내지 못했습니다.');
   } finally {
-    busy = false;
-    pendingMessage = null;
-    renderAttachments();
-    updateConversation({ changed: true, scroll: true });
-    if (!messages.length) join.focus();
-    else input.focus({ preventScroll: true });
+    if (requestSessionId === sessionId) {
+      busy = false;
+      pendingMessage = null;
+      renderAttachments();
+      updateConversation({ changed: true, scroll: true });
+      if (!messages.length) join.focus();
+      else input.focus({ preventScroll: true });
+    }
   }
 }
+
+byId('restart').addEventListener('click', () => {
+  if (!window.confirm('지금까지의 대화가 지워집니다. 처음부터 다시 시작할까요?')) return;
+  const nextId = crypto.randomUUID();
+  try { localStorage.setItem(browserKey, nextId); }
+  catch { /* A new session is still available in memory. */ }
+  switchSession(nextId);
+  join.focus({ preventScroll: true });
+});
 
 byId('join').addEventListener('click', () => ask('join'));
 byId('composer').addEventListener('submit', event => {
@@ -295,6 +336,7 @@ byId('files').addEventListener('change', event => {
 });
 
 exportButton.addEventListener('click', async () => {
+  const exportSessionId = sessionId;
   exporting = true;
   updateControls();
   try {
@@ -304,7 +346,9 @@ exportButton.addEventListener('click', async () => {
       body: JSON.stringify({ messages: [welcome, ...messages] }),
     });
     if (!response.ok) throw Error((await response.json()).error);
-    const url = URL.createObjectURL(await response.blob());
+    const blob = await response.blob();
+    if (exportSessionId !== sessionId) return;
+    const url = URL.createObjectURL(blob);
     const link = element('a');
     link.href = url;
     link.download = 'central-dogma-chat.docx';
@@ -313,10 +357,12 @@ exportButton.addEventListener('click', async () => {
     link.remove();
     setTimeout(() => URL.revokeObjectURL(url), 30_000);
   } catch (error) {
-    setFeedback(error.message || '대화 파일을 내려받지 못했습니다.');
+    if (exportSessionId === sessionId) setFeedback(error.message || '대화 파일을 내려받지 못했습니다.');
   } finally {
-    exporting = false;
-    updateControls();
+    if (exportSessionId === sessionId) {
+      exporting = false;
+      updateControls();
+    }
   }
 });
 
@@ -364,7 +410,11 @@ byId('close-codons').addEventListener('click', () => codons.close());
 codons.addEventListener('close', () => byId('codons').focus());
 
 window.addEventListener('storage', event => {
-  if (event.key === transcriptKey && !busy) {
+  if (event.storageArea !== localStorage) return;
+  if (event.key === browserKey) {
+    const nextId = localStorage.getItem(browserKey);
+    if (nextId && nextId !== sessionId && uuidPattern.test(nextId)) switchSession(nextId);
+  } else if (event.key === transcriptKey() && !busy) {
     messages = storedTranscript();
     updateConversation({ changed: true, scroll: true });
   }
