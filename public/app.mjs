@@ -14,7 +14,7 @@ const welcome = {
 };
 const greeting = '안녕하세요, 오늘 입사한 신입 사원입니다.';
 const conceptPrefix = '[개념 질문]';
-const stageTag = /^\s*(?:\*\*)?\[\s*(참여|탐색|설명|정교화|평가)\s*\|\s*미션\s*([0-6])\s*\](?:\*\*)?[ \t]*(?:\r?\n)?/;
+const stageTag = /^\s*(?:\*\*)?\[\s*(참여|탐색|설명|정교화|평가)[ \t]*(?:\|[ \t]*([^\]\r\n]*))?\](?:\*\*)?[ \t]*(?:\r?\n)?/;
 const browserKey = 'central-dogma:browser:v1';
 const uuidPattern = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 
@@ -65,36 +65,46 @@ function element(tag, className, text) {
 function lessonTag(text) {
   const match = stageTag.exec(text);
   if (!match) return null;
-  const stage = stages.findIndex(item => item.name === match[1]);
-  const mission = Number(match[2]);
-  if (!stages[stage].missions.some(item => item.id === mission)) return null;
-  return { stage, mission, length: match[0].length, label: match[1] + ' · 미션 ' + mission };
+  const stageIndex = stages.findIndex(stage => stage.name === match[1]);
+  const { name, missions } = stages[stageIndex];
+  const number = match[2]?.match(/^미션\s*([0-6])(?:\D|$)/)?.[1];
+  // An unnumbered stage is identified by its stage name, including in saved replies.
+  const missionIndex = missions.findIndex(mission => mission.id === null || mission.id === Number(number));
+  if (missionIndex < 0) return null;
+  const mission = missions[missionIndex];
+  const label = mission.id === null ? mission.title : '미션 ' + mission.id;
+  return { stageIndex, missionIndex, length: match[0].length, label: name + ' · ' + label };
 }
 
 function updateProgress() {
   const current = messages.filter(message => message.role === 'assistant')
-    .map(message => lessonTag(message.text)).findLast(Boolean) ?? { stage: 0, mission: 0 };
-  byId('mission-count').textContent = '현재 미션 ' + current.mission;
+    .map(message => lessonTag(message.text)).findLast(Boolean) ?? { stageIndex: 0, missionIndex: 0 };
+  const currentMission = stages[current.stageIndex].missions[current.missionIndex];
+  byId('mission-count').textContent = '현재 ' + (currentMission.id === null ? currentMission.title : '미션 ' + currentMission.id);
   byId('stages').replaceChildren(...stages.map((stage, index) => {
     const item = element('li', 'stage');
-    item.dataset.state = index === current.stage ? 'current' : index < current.stage ? 'past' : 'next';
-    if (index === current.stage) item.setAttribute('aria-current', 'step');
+    item.dataset.state = index === current.stageIndex ? 'current' : index < current.stageIndex ? 'past' : 'next';
+    if (index === current.stageIndex) item.setAttribute('aria-current', 'step');
     const label = element('span', 'stage-label');
-    const marker = element('span', 'stage-marker', index < current.stage ? '✓' : index + 1);
+    const marker = element('span', 'stage-marker', index < current.stageIndex ? '✓' : index + 1);
     marker.setAttribute('aria-hidden', 'true');
     label.append(marker, stage.name);
     item.append(label);
     return item;
   }));
-  byId('missions').replaceChildren(...stages.map(stage => {
+  byId('missions').replaceChildren(...stages.map((stage, stageIndex) => {
     const group = element('section', 'mission-group');
     const list = element('ol');
-    for (const mission of stage.missions) {
+    for (const [missionIndex, mission] of stage.missions.entries()) {
+      const isCurrent = stageIndex === current.stageIndex && missionIndex === current.missionIndex;
+      const isPast = stageIndex < current.stageIndex ||
+        (stageIndex === current.stageIndex && missionIndex < current.missionIndex);
       const item = element('li', 'mission');
-      item.dataset.state = mission.id === current.mission ? 'current' : mission.id < current.mission ? 'past' : 'next';
-      if (mission.id === current.mission) item.setAttribute('aria-current', 'step');
-      item.append(element('span', 'mission-number', '미션 ' + mission.id), element('span', '', mission.title));
-      const status = element('span', 'mission-status', mission.id === current.mission ? '●' : mission.id < current.mission ? '✓' : '');
+      item.dataset.state = isCurrent ? 'current' : isPast ? 'past' : 'next';
+      if (isCurrent) item.setAttribute('aria-current', 'step');
+      if (mission.id !== null) item.append(element('span', 'mission-number', '미션 ' + mission.id));
+      item.append(element('span', '', mission.title));
+      const status = element('span', 'mission-status', isCurrent ? '●' : isPast ? '✓' : '');
       status.setAttribute('aria-hidden', 'true');
       item.append(status);
       list.append(item);
