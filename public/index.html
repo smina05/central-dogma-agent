@@ -1,0 +1,89 @@
+<!doctype html>
+<html lang="ko">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#f7f7fc">
+  <title>센트럴 도그마 학습 · 세포 공장</title>
+  <link rel="stylesheet" href="/style.css">
+  <script type="module" src="/app.mjs"></script>
+</head>
+<body>
+  <main class="shell">
+    <header class="masthead">
+      <div class="brand">
+        <span class="brand-icon" aria-hidden="true">▥</span>
+        <div>
+          <p class="brand-label">세포 공장</p>
+          <h1>센트럴 도그마 학습</h1>
+        </div>
+      </div>
+      <button id="export" class="button button-outline export" type="button" disabled><span aria-hidden="true">↓</span> 대화 다운로드 <span class="filetype">DOCX</span></button>
+    </header>
+
+    <section class="progress" aria-label="5E 학습 단계">
+      <ol id="stages" class="stages"></ol>
+    </section>
+
+    <div class="workspace">
+      <aside class="sidebar" aria-labelledby="missions-title">
+        <header class="sidebar-header">
+          <h2 id="missions-title">미션 목록</h2>
+          <span id="mission-count" class="mission-count"></span>
+        </header>
+        <div id="missions" class="missions"></div>
+        <div class="sidebar-footer">
+          <button id="codons" type="button" class="codon-button" aria-haspopup="dialog">
+            <span class="table-icon" aria-hidden="true">▦</span><span>코돈표 보기</span><span class="arrow" aria-hidden="true">↗</span>
+          </button>
+        </div>
+      </aside>
+
+      <section class="chat-panel" aria-labelledby="chat-title">
+        <header class="chat-header">
+          <span class="avatar" aria-hidden="true">▥</span>
+          <div class="chat-heading">
+            <h2 id="chat-title">공장장 AI</h2>
+            <p>DNA <span>→</span> mRNA <span>→</span> 단백질</p>
+          </div>
+          <span id="connection" class="connection" data-state="waiting" role="status">연결 확인 중</span>
+        </header>
+        <div id="chat-scroll" class="chat-scroll">
+          <div id="messages" class="messages" role="log" aria-label="공장장과 나눈 대화" aria-live="polite"></div>
+          <div id="join-area" class="join-area">
+            <button id="join" type="button" class="button button-primary">입사하기 <span aria-hidden="true">→</span></button>
+          </div>
+          <div id="pending" class="pending" role="status" hidden><span class="dots" aria-hidden="true"><i></i><i></i><i></i></span> 공장장이 답변을 준비하고 있어요.</div>
+        </div>
+
+        <form id="composer" class="composer">
+          <p id="feedback" class="feedback" role="status" hidden></p>
+          <ul id="attachments" class="attachments" aria-label="첨부할 파일" hidden></ul>
+          <label class="sr-only" for="message">공장장에게 보낼 메시지</label>
+          <textarea id="message" rows="2" maxlength="3992" placeholder="입사하기를 눌러 대화를 시작하세요." disabled></textarea>
+          <div class="composer-actions">
+            <input id="files" type="file" accept=".png,.jpg,.jpeg,.webp,.pdf,.docx,.txt,.md" multiple hidden>
+            <button id="attach" class="button attachment-button" type="button" disabled><span aria-hidden="true">＋</span> 사진·파일 첨부</button>
+            <div class="send-actions">
+              <button id="concept" class="button button-outline concept" type="button" disabled><span aria-hidden="true">?</span> 개념 질문하기</button>
+              <button id="send" class="button button-primary send" type="submit" disabled>보내기 <span aria-hidden="true">↑</span></button>
+            </div>
+          </div>
+        </form>
+      </section>
+    </div>
+  </main>
+
+  <dialog id="codon-dialog" aria-labelledby="codon-title">
+    <header class="dialog-header">
+      <div>
+        <h2 id="codon-title">mRNA 코돈표</h2>
+        <p>mRNA를 5′ → 3′ 방향으로 읽어요. 첫째 염기는 행, 둘째 염기는 열, 셋째 염기는 각 칸에서 확인하세요.</p>
+      </div>
+      <button id="close-codons" type="button" class="button button-outline dialog-close" aria-label="코돈표 닫기" autofocus>×</button>
+    </header>
+    <div class="codon-legend"><span><i class="codon-key start-key"></i> AUG · 메싸이오닌(개시)</span><span><i class="codon-key stop-key"></i> UAA · UAG · UGA(종결)</span></div>
+    <div id="codon-grid" class="table-scroll"></div>
+  </dialog>
+</body>
+</html>
